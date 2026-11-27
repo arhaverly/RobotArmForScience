@@ -24,7 +24,7 @@ class ImagingRack:
     def __init__(self, arm, spot, coated_end='right', safe_z=500.0, hover_mm=100.0, slide_mm=70.0,
                  slide_height_mm=25.0, travel_speed=100.0, slide_speed=30.0, place_speed=10.0,
                  confirm_before_placing=True, release_gripper_speed=1000, release_step=1,
-                 release_step_pause_s=0.15, settle_s=0.5, lift_off_speed=5.0):
+                 release_step_pause_s=0.15, settle_s=0.5, lift_off_speed=5.0, ask_to_start=True):
         """
         :param arm: the connected arm (rt.arm)
         :param spot: [x, y, z] where the gripper lets go of the electrode on the imaging rack, in mm
@@ -45,6 +45,7 @@ class ImagingRack:
             about 7-10 s to open from holding an electrode (about 9) to open (gripper_open_dist, 55)
         :param settle_s: seconds to wait after the fingers are open, before the gripper moves away
         :param lift_off_speed: mm/s for lifting the open gripper off the electrode, before sliding out
+        :param ask_to_start: wait for a typed yes before the arm starts moving; False starts straight away
         """
         if coated_end not in ('left', 'right'):
             raise ValueError("coated_end must be 'left' or 'right'")
@@ -72,6 +73,7 @@ class ImagingRack:
         self.settle_s = settle_s
         self.lift_off_speed = lift_off_speed
         self.at_speed(lift_off_speed)
+        self.ask_to_start = ask_to_start
         self.mid = list(self.cfg.pos_dict['mid_station'])
 
     # ------------------------------------------------------------------ helpers
@@ -111,7 +113,8 @@ class ImagingRack:
                 f'x = {self.x:.1f}, y = {self.y:.1f}, z = {self.z:.1f}; '
                 f'{self.travel_speed} mm/s high above the bench, {self.slide_speed} mm/s sliding in, '
                 f'{self.place_speed} mm/s into the slot; lets go slowly ({self.release_step} unit every {self.release_step_pause_s:g} s); '
-                f'{"stops to ask before putting a sample down" if self.confirm_before_placing else "does not stop to ask"}.')
+                f'{"asks before starting" if self.ask_to_start else "starts without asking"}, '
+                f'{"stops to ask before putting a sample down" if self.confirm_before_placing else "does not stop to ask before putting it down"}.')
 
     # ------------------------------------------------------------------ the moves
 
@@ -154,9 +157,9 @@ class ImagingRack:
 
     def _start(self, what):
         """
-        Print what is about to happen, wait for a yes, then bring the arm to mid_station high above the
-        bench if it is not there already. Stops the cell (nothing moved) unless the gripper points straight
-        down at least 5 cm above the racks.
+        Print what is about to happen, wait for a yes (only if ask_to_start), then bring the arm to mid_station
+        high above the bench if it is not there already. Stops the cell (nothing moved) unless the gripper points
+        straight down at least 5 cm above the racks.
         """
         here = self.arm.get_cartesian_pos()
         mid = self.mid
@@ -173,9 +176,12 @@ class ImagingRack:
         print(what)
         for name, pose, speed in route:
             print(f'  first: {name:40s} -> {[round(v, 1) for v in pose]} at {speed} mm/s')
-        print('Check: red wire has slack, hand on the e-stop, and the camera lens at least 5 cm above the rack.')
-        if input('Type yes to start: ').strip().lower() != 'yes':
-            raise SystemExit('Cancelled, the arm did not move.')
+        if self.ask_to_start:
+            print('Check: hand on the e-stop, and the camera lens at least 5 cm above the rack.')
+            if input('Type yes to start: ').strip().lower() != 'yes':
+                raise SystemExit('Cancelled, the arm did not move.')
+        else:
+            print('Starting now (no questions asked). Hand on the e-stop.')
         self.arm.assert_ready()
         if route:
             print('[0] to mid_station, high above the bench')
